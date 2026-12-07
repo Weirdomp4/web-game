@@ -342,7 +342,10 @@ function CityWorld({ onExit, showCollision }: { onExit: () => void; showCollisio
       && supportHeightDelta >= -MAX_WALKABLE_STEP_DOWN,
     );
     const archWallCollision = support && (forward || backward) && !traversingStep
-      ? intersectsCityWall(runtime.drum.playerX, support.radius, traversingStep)
+      // At the base of a side staircase the player is still standing on the
+      // lower road, so `traversingStep` is not true yet. Permit only the tagged
+      // stair-riser triangles during this approach; all ordinary walls remain solid.
+      ? intersectsCityWall(runtime.drum.playerX, support.radius, true)
       : false;
     if ((!support || archWallCollision) && (forward || backward)) {
       // Do not rotate the city out from under a grounded player into a model
