@@ -22,6 +22,7 @@ const AXIS = new THREE.Vector3(1, 0, 0);
 // gaps and drop the player through otherwise walkable ground.
 const NON_WALKABLE_CITY_SURFACE = /shadow|tun_yane|tun_sokumen|busstop|roof|arch/i;
 const MAX_WALKABLE_STEP_UP = 0.9;
+const MAX_STAIR_STEP_UP = 1.4;
 const MAX_WALKABLE_STEP_DOWN = 1.4;
 const PLAYER_COLLISION_HEIGHT = 1.25;
 const isWalkableCitySurface = (name: string) => !NON_WALKABLE_CITY_SURFACE.test(name);
@@ -203,7 +204,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       // A ray can see an arch roof or upper landing while the player is still
       // below it. Never promote that hit to ground in one step; stairs remain
       // traversable because each successive tread is below this threshold.
-      if (radius - supportRadius.current > MAX_WALKABLE_STEP_UP) continue;
+      if (radius - supportRadius.current > (isStairTread ? MAX_STAIR_STEP_UP : MAX_WALKABLE_STEP_UP)) continue;
       const signedDelta = radius - supportRadius.current;
       const delta = Math.abs(signedDelta);
       const candidate: SupportHit = {
@@ -214,7 +215,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       };
       // Prefer a specific mesh0 stair tread over the parallel lower road
       // surface; non-stair triangles from that mesh retain normal wall collision.
-      if (candidate.stairTread && delta > 0.08 && delta <= MAX_WALKABLE_STEP_DOWN) {
+      if (candidate.stairTread && delta <= MAX_STAIR_STEP_UP) {
         if (delta < closestStairDelta) {
           stairTread = candidate;
           closestStairDelta = delta;
@@ -224,7 +225,8 @@ function CityWorld({ onExit }: { onExit: () => void }) {
         closestRadiusDelta = delta;
       }
     }
-    return stairTread ?? support;
+    const selectedSupport = stairTread ?? support;
+    return selectedSupport;
   };
 
   const intersectsCityWall = (x: number, groundRadius: number, allowWalkableRiser: boolean) => {
@@ -301,8 +303,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     const traversingStep = Boolean(
       support
       && support.stairTread
-      && Math.abs(supportHeightDelta) > 0.08
-      && supportHeightDelta <= MAX_WALKABLE_STEP_UP
+      && supportHeightDelta <= MAX_STAIR_STEP_UP
       && supportHeightDelta >= -MAX_WALKABLE_STEP_DOWN,
     );
     const archWallCollision = support && (forward || backward) && !traversingStep
