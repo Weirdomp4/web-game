@@ -13,7 +13,7 @@ const CITY_SCALE = 0.025;
 const CAMERA_UP = 5.2;
 const CAMERA_BACK = 10.5;
 const PLAYER_CLEARANCE = 0.035;
-const PLAYER_RADIUS = 0.22;
+const PLAYER_RADIUS = 0.32;
 const GRAVITY = 12;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const AXIS = new THREE.Vector3(1, 0, 0);
@@ -23,7 +23,6 @@ const AXIS = new THREE.Vector3(1, 0, 0);
 const NON_WALKABLE_CITY_SURFACE = /shadow|tun_yane|tun_sokumen|busstop|roof|arch/i;
 const MAX_WALKABLE_STEP_UP = 0.9;
 const PLAYER_COLLISION_HEIGHT = 1.25;
-const ARCH_WALL_SURFACE = /tun|arch/i;
 const isWalkableCitySurface = (name: string) => !NON_WALKABLE_CITY_SURFACE.test(name);
 
 type City = {
@@ -206,10 +205,11 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     return support;
   };
 
-  const intersectsArchWall = (x: number, groundRadius: number) => {
+  const intersectsCityWall = (x: number, groundRadius: number) => {
     if (!city) return false;
-    // A vertical radial probe catches arch/tunnel mesh surfaces intersecting
-    // the player's body, including sloped sides of the curved arch.
+    // Probe the full vertical body volume along the radial axis. Any actual
+    // surface between the feet and head blocks movement, independent of its
+    // material or triangle normal; floors themselves are below the lower bound.
     for (const offsetX of [-PLAYER_RADIUS, 0, PLAYER_RADIUS]) {
       const axisPoint = new THREE.Vector3(x + offsetX, DRUM_CENTER_Y, 0);
       raycaster.set(axisPoint, WORLD_UP);
@@ -217,9 +217,9 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       raycaster.far = city.maxRadius;
       const hits = raycaster.intersectObjects(city.group.children, true);
       for (const hit of hits) {
-        if (!hit.face || !ARCH_WALL_SURFACE.test(hit.object.name)) continue;
+        if (!hit.face || /shadow/i.test(hit.object.name)) continue;
         const radius = hit.point.distanceTo(axisPoint);
-        if (radius >= groundRadius - PLAYER_RADIUS && radius <= groundRadius + PLAYER_COLLISION_HEIGHT) return true;
+        if (radius >= groundRadius + 0.08 && radius <= groundRadius + PLAYER_COLLISION_HEIGHT) return true;
       }
     }
     return false;
@@ -274,7 +274,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     city.group.updateMatrixWorld(true);
     let support = findSupport(runtime.drum.playerX);
     const archWallCollision = support && (forward || backward)
-      ? intersectsArchWall(runtime.drum.playerX, support.radius)
+      ? intersectsCityWall(runtime.drum.playerX, support.radius)
       : false;
     if ((!support || archWallCollision) && (forward || backward)) {
       // Do not rotate the city out from under a grounded player into a model
@@ -292,20 +292,27 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     }
     const deltaX = runtime.drum.playerX - previousPlayerX;
     if (Math.abs(deltaX) > 1e-5) {
-      // Sweep through structural geometry only. The walkable road meshes have
-      // vertical curb/underside triangles; treating those as walls traps the
-      // player at spawn despite there being open roadway ahead.
-      raycaster.set(
-        new THREE.Vector3(previousPlayerX, playerPosition.current.y + 0.35, 0),
-        new THREE.Vector3(Math.sign(deltaX), 0, 0),
-      );
-      raycaster.far = Math.abs(deltaX) + PLAYER_RADIUS;
-      const wall = raycaster.intersectObjects(city.group.children, true).find((hit) => {
-        if (!hit.face || isWalkableCitySurface(hit.object.name)) return false;
-        const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-        return Math.abs(normal.y) < 0.55;
-      });
-      if (wall && wall.distance < raycaster.far) {
+      // Sweep the player's height against all model faces; unlike support
+      // classification this must include walls that share floor materials.
+      const wallDistance = Math.abs(deltaX) + PLAYER_RADIUS;
+      let wall: THREE.Intersection | undefined;
+      for (const height of [0.2, 0.75, 1.2]) {
+        for (const sideOffset of [-PLAYER_RADIUS, 0, PLAYER_RADIUS]) {
+          raycaster.set(
+            new THREE.Vector3(previousPlayerX, playerPosition.current.y + height, sideOffset),
+            new THREE.Vector3(Math.sign(deltaX), 0, 0),
+          );
+          raycaster.far = wallDistance;
+          wall = raycaster.intersectObjects(city.group.children, true).find((hit) => {
+            if (!hit.face || /shadow/i.test(hit.object.name)) return false;
+            const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+            return Math.abs(normal.y) < 0.65 && Math.abs(normal.x) > 0.35;
+          });
+          if (wall) break;
+        }
+        if (wall) break;
+      }
+      if (wall && wall.distance < wallDistance) {
         runtime.drum.playerX = previousPlayerX;
         runtime.player.x = previousPlayerX;
         support = currentSupport;
