@@ -209,7 +209,15 @@ export function buildMapObject(id: string): THREE.Group | null {
   group.userData.mapSource = 'Map models.zip';
   group.userData.mapFile = model.file;
   for (const [meshIndex, mesh] of model.blocks.entries()) {
-    const object = new THREE.Mesh(blockGeometry(mesh.block), mapMaterial(mesh.material));
+    const material = mapMaterial(mesh.material);
+    if (id === '240' && meshIndex === 0 && material.map) {
+      // The FBX UVs extend beyond a single tile; mirror the texture at each
+      // UV boundary instead of repeating the same orientation or duplicating geometry.
+      material.map.wrapS = THREE.MirroredRepeatWrapping;
+      material.map.wrapT = THREE.MirroredRepeatWrapping;
+      material.map.needsUpdate = true;
+    }
+    const object = new THREE.Mesh(blockGeometry(mesh.block), material);
     object.name = MAP.materials[mesh.material].name;
     if (id === '240' && meshIndex === 0) {
       // In townNW_0 mesh0, faces 368–400 are the upward-facing treads of its
