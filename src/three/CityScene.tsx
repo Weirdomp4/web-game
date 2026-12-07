@@ -20,7 +20,8 @@ const AXIS = new THREE.Vector3(1, 0, 0);
 // Exclude structures that can produce false upward-facing support hits. The
 // town has many distinct floor/step materials, so an allow-list would leave
 // gaps and drop the player through otherwise walkable ground.
-const NON_WALKABLE_CITY_SURFACE = /shadow|tun|busstop|roof|arch/i;
+const NON_WALKABLE_CITY_SURFACE = /shadow|tun_yane|tun_sokumen|busstop|roof|arch/i;
+const MAX_WALKABLE_STEP_UP = 0.9;
 const isWalkableCitySurface = (name: string) => !NON_WALKABLE_CITY_SURFACE.test(name);
 
 type City = {
@@ -182,10 +183,16 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     let support: { point: THREE.Vector3; normal: THREE.Vector3; radius: number } | null = null;
     let closestRadiusDelta = Infinity;
     for (const hit of hits) {
-      if (!hit.face || !isWalkableCitySurface(hit.object.name)) continue;
+      if (!hit.face) continue;
       const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-      if (normal.dot(WORLD_UP) <= 0.35) continue;
+      const normalY = normal.dot(WORLD_UP);
       const radius = hit.point.distanceTo(axisPoint);
+      if (normalY <= 0.35) continue;
+      if (!isWalkableCitySurface(hit.object.name)) continue;
+      // A ray can see an arch roof or upper landing while the player is still
+      // below it. Never promote that hit to ground in one step; stairs remain
+      // traversable because each successive tread is below this threshold.
+      if (radius - supportRadius.current > MAX_WALKABLE_STEP_UP) continue;
       const delta = Math.abs(radius - supportRadius.current);
       // Follow the same continuous walkable layer instead of jumping between
       // a roadway, an overhang and the roof on adjacent frames.
@@ -207,6 +214,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     city.group.updateMatrixWorld(true);
     const currentSupport = findSupport(runtime.drum.playerX);
     const previousPlayerX = runtime.drum.playerX;
+    const previousAngle = runtime.drum.angle;
     const previousPlayerRot = runtime.drum.playerRot;
     // The town asset's authored forward axis is opposite the standard drum
     // convention. Reverse only its forward/backward input; keep facing derived
@@ -244,6 +252,20 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     city.group.rotation.x = city.spawnAngle + runtime.drum.angle;
     city.group.updateMatrixWorld(true);
     let support = findSupport(runtime.drum.playerX);
+    if (!support && (forward || backward)) {
+      // Do not rotate the city out from under a grounded player into a model
+      // hole (notably around the arch openings). Treat that edge as a solid
+      // boundary; otherwise radial gravity drops the player through the map.
+      runtime.drum.angle = previousAngle;
+      runtime.drum.angularVelocity = 0;
+      city.group.rotation.x = city.spawnAngle + previousAngle;
+      city.group.updateMatrixWorld(true);
+      support = findSupport(runtime.drum.playerX);
+      runtime.drum.moving = false;
+      runtime.drum.speedRatio = 0;
+      runtime.player.moving = false;
+      runtime.player.speed = 0;
+    }
     const deltaX = runtime.drum.playerX - previousPlayerX;
     if (Math.abs(deltaX) > 1e-5) {
       // Sweep through structural geometry only. The walkable road meshes have
