@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { MAP, type MapMaterialMeta } from '../assets/map/mapmeta';
 import geoUrl from '../assets/map/map_geo.bin?url';
 import texUrl from '../assets/map/map_tex.png?url';
+import centerTextureUrl from '../../tools/map/texture-overrides/tex_center01out.png?url';
 import townMesh0Uvs from '../assets/map/town_mesh0_uv.json';
 
 /** Viewer-only BRRES map models baked from Map models.zip. Not used by the game scene. */
 interface MapAssets {
   geo: ArrayBuffer;
   textures: THREE.DataTexture[];
+  centerTexture: THREE.Texture;
 }
 
 let assets: MapAssets | null = null;
@@ -34,14 +36,16 @@ async function fetchBinary(url: string): Promise<ArrayBuffer> {
 export function loadMapAssets(): Promise<MapAssets> {
   if (!assetsPromise) {
     assetsPromise = (async () => {
-      const [geo, image] = await Promise.all([
+      const loadImage = (url: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = url;
+      });
+      const [geo, image, centerImage] = await Promise.all([
         fetchBinary(geoUrl),
-        new Promise<HTMLImageElement>((resolve, reject) => {
-          const img = new Image();
-          img.onload = () => resolve(img);
-          img.onerror = reject;
-          img.src = texUrl;
-        }),
+        loadImage(texUrl),
+        loadImage(centerTextureUrl),
       ]);
       const header = new DataView(geo);
       if (geo.byteLength < 24 || header.getUint32(0, true) !== 0x4750414d) {
@@ -79,7 +83,16 @@ export function loadMapAssets(): Promise<MapAssets> {
         texture.needsUpdate = true;
         return texture;
       });
-      assets = { geo, textures };
+      const centerTexture = new THREE.Texture(centerImage);
+      centerTexture.colorSpace = THREE.SRGBColorSpace;
+      centerTexture.wrapS = THREE.MirroredRepeatWrapping;
+      centerTexture.wrapT = THREE.MirroredRepeatWrapping;
+      centerTexture.magFilter = THREE.LinearFilter;
+      centerTexture.minFilter = THREE.LinearMipmapLinearFilter;
+      centerTexture.generateMipmaps = true;
+      centerTexture.anisotropy = 8;
+      centerTexture.needsUpdate = true;
+      assets = { geo, textures, centerTexture };
       return assets;
     })().catch((error: unknown) => {
       assetsPromise = null;
@@ -144,18 +157,9 @@ function blockGeometry(index: number): THREE.BufferGeometry {
       sourceAttributes.map(([name]) => [name, []]),
     );
     const uvValues: number[] = [];
-    let sourceUMin = Infinity, sourceUMax = -Infinity;
-    for (let corner = 0; corner < meta.nt; corner++) {
-      const u = sourceUvs[corner * 2];
-      sourceUMin = Math.min(sourceUMin, u);
-      sourceUMax = Math.max(sourceUMax, u);
-    }
-    const uRange = sourceUMax - sourceUMin || 1;
     for (let corner = 0; corner < meta.nt; corner++) {
       const original = indices[corner];
-      // Compress FBX's many U repeats to exactly one mirrored pair (0..2).
-      const u = 2 * (sourceUvs[corner * 2] - sourceUMin) / uRange;
-      const v = sourceUvs[corner * 2 + 1];
+      const u = sourceUvs[corner * 2], v = sourceUvs[corner * 2 + 1];
       const key = `${original}:${u}:${v}`;
       let next = remapped.get(key);
       if (next === undefined) {
@@ -219,15 +223,14 @@ export function buildMapObject(id: string): THREE.Group | null {
   group.userData.mapFile = model.file;
   for (const [meshIndex, mesh] of model.blocks.entries()) {
     let material = mapMaterial(mesh.material);
-    if (id === '240' && meshIndex === 0 && material.map) {
-      // This mesh gets one mirrored pair of the FBX-mapped texture, not the
-      // many repeated U tiles encoded in its FBX coordinates.
+    if (id === '240' && meshIndex === 0) {
+      // Use the requested standalone texture with the FBX UVs. Mirrored repeat
+      // reflects tex_center01out beyond both UV boundaries instead of clamping.
       const mirroredMaterial = material.clone();
-      const mirroredTexture = material.map.clone();
-      mirroredTexture.wrapS = THREE.MirroredRepeatWrapping;
-      mirroredTexture.wrapT = THREE.ClampToEdgeWrapping;
-      mirroredTexture.needsUpdate = true;
-      mirroredMaterial.map = mirroredTexture;
+      mirroredMaterial.map = assets.centerTexture.clone();
+      mirroredMaterial.map.wrapS = THREE.MirroredRepeatWrapping;
+      mirroredMaterial.map.wrapT = THREE.MirroredRepeatWrapping;
+      mirroredMaterial.map.needsUpdate = true;
       material = mirroredMaterial;
     }
     const object = new THREE.Mesh(blockGeometry(mesh.block), material);
