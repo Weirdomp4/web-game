@@ -17,10 +17,11 @@ const PLAYER_RADIUS = 0.22;
 const GRAVITY = 12;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const AXIS = new THREE.Vector3(1, 0, 0);
-// Only actual pedestrian surfaces support the player. Architectural arch and
-// tunnel meshes contain upward-facing roof triangles that must not be treated
-// as walkable ground by the radial support ray.
-const WALKABLE_CITY_SURFACES = new Set(['m_road', 'm_hodo', 'm_center', 'm_around_ft']);
+// Exclude structures that can produce false upward-facing support hits. The
+// town has many distinct floor/step materials, so an allow-list would leave
+// gaps and drop the player through otherwise walkable ground.
+const NON_WALKABLE_CITY_SURFACE = /shadow|tun|busstop|roof|arch/i;
+const isWalkableCitySurface = (name: string) => !NON_WALKABLE_CITY_SURFACE.test(name);
 
 type City = {
   group: THREE.Group;
@@ -39,6 +40,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const supportRadius = useRef(DRUM_RADIUS);
   const supportInitialized = useRef(false);
+  const supportGrace = useRef(0);
   const fallSpeed = useRef(0);
   const smoothedUp = useRef(new THREE.Vector3(0, 1, 0));
   const playerPosition = useRef(new THREE.Vector3(0, DRUM_TOP_Y, 0));
@@ -180,7 +182,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     let support: { point: THREE.Vector3; normal: THREE.Vector3; radius: number } | null = null;
     let closestRadiusDelta = Infinity;
     for (const hit of hits) {
-      if (!hit.face || !WALKABLE_CITY_SURFACES.has(hit.object.name.toLowerCase())) continue;
+      if (!hit.face || !isWalkableCitySurface(hit.object.name)) continue;
       const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
       if (normal.dot(WORLD_UP) <= 0.35) continue;
       const radius = hit.point.distanceTo(axisPoint);
@@ -244,25 +246,20 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     let support = findSupport(runtime.drum.playerX);
     const deltaX = runtime.drum.playerX - previousPlayerX;
     if (Math.abs(deltaX) > 1e-5) {
-      // Sweep a short player capsule at foot, torso and head height so narrow
-      // arch pillars/walls cannot be crossed just because the old single ray
-      // happened to pass above or below them.
-      const wallDistance = Math.abs(deltaX) + PLAYER_RADIUS;
-      let blocked = false;
-      for (const height of [0.12, 0.62, 1.12]) {
-        raycaster.set(
-          new THREE.Vector3(previousPlayerX, playerPosition.current.y + height, 0),
-          new THREE.Vector3(Math.sign(deltaX), 0, 0),
-        );
-        raycaster.far = wallDistance;
-        const wall = raycaster.intersectObjects(city.group.children, true).find((hit) => {
-          if (!hit.face) return false;
-          const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-          return Math.abs(normal.y) < 0.55;
-        });
-        if (wall && wall.distance < wallDistance) { blocked = true; break; }
-      }
-      if (blocked) {
+      // Sweep through structural geometry only. The walkable road meshes have
+      // vertical curb/underside triangles; treating those as walls traps the
+      // player at spawn despite there being open roadway ahead.
+      raycaster.set(
+        new THREE.Vector3(previousPlayerX, playerPosition.current.y + 0.35, 0),
+        new THREE.Vector3(Math.sign(deltaX), 0, 0),
+      );
+      raycaster.far = Math.abs(deltaX) + PLAYER_RADIUS;
+      const wall = raycaster.intersectObjects(city.group.children, true).find((hit) => {
+        if (!hit.face || isWalkableCitySurface(hit.object.name)) return false;
+        const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+        return Math.abs(normal.y) < 0.55;
+      });
+      if (wall && wall.distance < raycaster.far) {
         runtime.drum.playerX = previousPlayerX;
         runtime.player.x = previousPlayerX;
         support = currentSupport;
@@ -273,6 +270,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     let up = WORLD_UP;
     if (support) {
       fallSpeed.current = 0;
+      supportGrace.current = 0.22;
       if (!supportInitialized.current) {
         supportRadius.current = support.radius;
         supportInitialized.current = true;
@@ -286,6 +284,13 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       // the player and follow-camera snap their up vector and make the whole
       // town appear to jerk/roll when stepping between adjacent planes.
       smoothedUp.current.lerp(support.normal, 1 - Math.exp(-dt * 3.5)).normalize();
+      up = smoothedUp.current;
+      playerPosition.current.copy(axisPoint).addScaledVector(WORLD_UP, supportRadius.current + PLAYER_CLEARANCE);
+    } else if (supportGrace.current > 0) {
+      // Bridge tiny holes/seams between separately-authored ground meshes.
+      // This avoids an immediate drop when a ray momentarily misses at a
+      // sidewalk/road/arch boundary; sustained loss of ground still falls.
+      supportGrace.current = Math.max(0, supportGrace.current - dt);
       up = smoothedUp.current;
       playerPosition.current.copy(axisPoint).addScaledVector(WORLD_UP, supportRadius.current + PLAYER_CLEARANCE);
     } else {
