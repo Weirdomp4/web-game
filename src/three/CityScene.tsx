@@ -267,13 +267,13 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       } else {
         // Frame-rate independent smoothing avoids visible per-frame stepping
         // when the ray crosses neighboring collision triangles.
-        supportRadius.current = THREE.MathUtils.damp(supportRadius.current, support.radius, 14, dt);
+        supportRadius.current = THREE.MathUtils.damp(supportRadius.current, support.radius, 8, dt);
       }
       // Triangle normals are flat-shaded and can change abruptly at mesh
       // boundaries. Filter the orientation as well as the height; otherwise
       // the player and follow-camera snap their up vector and make the whole
       // town appear to jerk/roll when stepping between adjacent planes.
-      smoothedUp.current.lerp(support.normal, 1 - Math.exp(-dt * 7)).normalize();
+      smoothedUp.current.lerp(support.normal, 1 - Math.exp(-dt * 3.5)).normalize();
       up = smoothedUp.current;
       playerPosition.current.copy(axisPoint).addScaledVector(WORLD_UP, supportRadius.current + PLAYER_CLEARANCE);
     } else {
@@ -281,7 +281,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       supportInitialized.current = true;
       fallSpeed.current += GRAVITY * dt;
       supportRadius.current = Math.max(0, supportRadius.current - fallSpeed.current * dt);
-      smoothedUp.current.lerp(WORLD_UP, 1 - Math.exp(-dt * 7)).normalize();
+      smoothedUp.current.lerp(WORLD_UP, 1 - Math.exp(-dt * 3.5)).normalize();
       up = smoothedUp.current;
       playerPosition.current.copy(axisPoint).addScaledVector(WORLD_UP, supportRadius.current);
     }
