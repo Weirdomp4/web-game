@@ -29,11 +29,10 @@ export type DrumInput = ReturnType<typeof input.snapshot>;
 export interface DrumDimensions {
   minPlayerX?: number;
   maxPlayerX?: number;
-  rotationRadius?: number;
 }
 
-/** Shared drum controller. City mode can supply its authored axial limits and
- *  local support radius; the standard drum keeps its original dimensions. */
+/** Shared drum controller. City mode can supply authored axial limits while
+ *  preserving the standard drum's angular motion. */
 export function updateDrum(
   dt: number,
   enabled = true,
@@ -51,21 +50,13 @@ export function updateDrum(
   const canMove = enabled && (axis.x !== 0 || axis.y !== 0);
   const running = canMove && (keys.down.has('ShiftLeft') || keys.down.has('ShiftRight'));
   const speedMul = running ? 1.65 : 1;
-  // Поверхность движется навстречу направлению ходьбы: вверх — вправо,
-  // вниз — влево. Сам угол поэтому меняется со знаком, противоположным вводу.
-  // Preserve the intended linear walking speed at every surface radius.
-  // The standard drum keeps its historical angular speed; authored city
-  // geometry rotates at STRAFE_SPEED / radius so north/south matches axial
-  // movement instead of being several times faster on a larger world.
-  const targetOmega = enabled
-    ? -axis.y * (dimensions.rotationRadius && dimensions.rotationRadius > 0.001
-      ? STRAFE_SPEED / dimensions.rotationRadius
-      : ROTATE_SPEED) * speedMul
-    : 0;
+  // Keep angular velocity independent of whichever mesh face supports the
+  // player. City and drum use the same fixed angular speed, as the drum model
+  // does; geometry is collision/gravity only.
+  const targetOmega = enabled ? -axis.y * ROTATE_SPEED * speedMul : 0;
 
-  // Плавный разгон и инерция барабана.
-  const cityMode = Boolean(dimensions.rotationRadius);
-  const blend = 1 - Math.exp(-dt * (cityMode ? 6 : 9));
+  // Standard drum acceleration profile, unchanged for city mode.
+  const blend = 1 - Math.exp(-dt * 9);
   runtime.drum.angularVelocity += (targetOmega - runtime.drum.angularVelocity) * blend;
   if (Math.abs(runtime.drum.angularVelocity) < 0.0005) runtime.drum.angularVelocity = 0;
   runtime.drum.angle = (runtime.drum.angle + runtime.drum.angularVelocity * dt) % (Math.PI * 2);
@@ -79,12 +70,8 @@ export function updateDrum(
     );
     const targetRot = Math.atan2(axis.x, axis.y);
     runtime.drum.playerRot = lerpAngle(runtime.drum.playerRot, targetRot, 1 - Math.exp(-dt * 14));
-    const spinProgress = cityMode && Math.abs(axis.y) > 0
-      ? Math.min(1, Math.abs(runtime.drum.angularVelocity / targetOmega))
-      : 1;
-    const gaitProgress = Math.hypot(axis.x, axis.y * spinProgress) / Math.max(1, Math.hypot(axis.x, axis.y));
-    runtime.drum.phase += dt * (running ? 16.5 : 12.2) * gaitProgress;
-    runtime.drum.speedRatio = canMove ? Math.min(1, Math.hypot(axis.x, axis.y * spinProgress)) : 0;
+    runtime.drum.phase += dt * (running ? 16.5 : 12.2);
+    runtime.drum.speedRatio = canMove ? Math.min(1, Math.hypot(axis.x, axis.y)) : 0;
   }
 
   runtime.drum.moving = canMove;

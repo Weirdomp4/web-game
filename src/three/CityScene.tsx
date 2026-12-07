@@ -222,10 +222,6 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     updateDrum(dt, true, cityKeys, {
       minPlayerX: city.minX,
       maxPlayerX: city.maxX,
-      // Keep angular velocity based on one stable city radius. Local mesh
-      // height changes still affect collision/gravity, but cannot abruptly
-      // change the town's spin rate at triangle seams or stairs.
-      rotationRadius: city.spawnRadius,
     });
     const inputX = Number(keys.down.has('KeyD') || keys.down.has('ArrowRight'))
       - Number(keys.down.has('KeyA') || keys.down.has('ArrowLeft'));
