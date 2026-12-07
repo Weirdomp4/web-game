@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MAP, type MapMaterialMeta } from '../assets/map/mapmeta';
 import geoUrl from '../assets/map/map_geo.bin?url';
 import texUrl from '../assets/map/map_tex.png?url';
+import townMesh0Uvs from '../assets/map/town_mesh0_uv.json';
 
 /** Viewer-only BRRES map models baked from Map models.zip. Not used by the game scene. */
 interface MapAssets {
@@ -129,6 +130,44 @@ function blockGeometry(index: number): THREE.BufferGeometry {
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4, true));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+
+  // UVs from the companion mesh0 city FBX are authored per triangle corner.
+  // Split shared vertices at UV seams while preserving the original positions,
+  // normals, colors, topology, and face order used by city collision code.
+  if (index === 4194) {
+    const sourceUvs = townMesh0Uvs as number[];
+    if (sourceUvs.length !== meta.nt * 2) throw new Error('town mesh0 UV data length mismatch');
+    const sourceAttributes = Object.entries(geometry.attributes);
+    const remappedIndices = new Uint32Array(meta.nt);
+    const remapped = new Map<string, number>();
+    const copied: Record<string, number[]> = Object.fromEntries(
+      sourceAttributes.map(([name]) => [name, []]),
+    );
+    const uvValues: number[] = [];
+    for (let corner = 0; corner < meta.nt; corner++) {
+      const original = indices[corner];
+      const u = sourceUvs[corner * 2], v = sourceUvs[corner * 2 + 1];
+      const key = `${original}:${u}:${v}`;
+      let next = remapped.get(key);
+      if (next === undefined) {
+        next = remapped.size;
+        remapped.set(key, next);
+        for (const [name, attribute] of sourceAttributes) {
+          for (let component = 0; component < attribute.itemSize; component++) {
+            copied[name].push(attribute.getComponent(original, component));
+          }
+        }
+        uvValues.push(u, v);
+      }
+      remappedIndices[corner] = next;
+    }
+    for (const [name, attribute] of sourceAttributes) {
+      geometry.setAttribute(name, new THREE.Float32BufferAttribute(copied[name], attribute.itemSize));
+    }
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvValues, 2));
+    geometry.setIndex(new THREE.BufferAttribute(remappedIndices, 1));
+  }
+
   geometry.computeBoundingSphere();
   geometryCache.set(index, geometry);
   return geometry;
