@@ -22,6 +22,8 @@ const AXIS = new THREE.Vector3(1, 0, 0);
 // gaps and drop the player through otherwise walkable ground.
 const NON_WALKABLE_CITY_SURFACE = /shadow|tun_yane|tun_sokumen|busstop|roof|arch/i;
 const MAX_WALKABLE_STEP_UP = 0.9;
+const PLAYER_COLLISION_HEIGHT = 1.25;
+const ARCH_WALL_SURFACE = /tun|arch/i;
 const isWalkableCitySurface = (name: string) => !NON_WALKABLE_CITY_SURFACE.test(name);
 
 type City = {
@@ -204,6 +206,25 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     return support;
   };
 
+  const intersectsArchWall = (x: number, groundRadius: number) => {
+    if (!city) return false;
+    // A vertical radial probe catches arch/tunnel mesh surfaces intersecting
+    // the player's body, including sloped sides of the curved arch.
+    for (const offsetX of [-PLAYER_RADIUS, 0, PLAYER_RADIUS]) {
+      const axisPoint = new THREE.Vector3(x + offsetX, DRUM_CENTER_Y, 0);
+      raycaster.set(axisPoint, WORLD_UP);
+      raycaster.near = 0.001;
+      raycaster.far = city.maxRadius;
+      const hits = raycaster.intersectObjects(city.group.children, true);
+      for (const hit of hits) {
+        if (!hit.face || !ARCH_WALL_SURFACE.test(hit.object.name)) continue;
+        const radius = hit.point.distanceTo(axisPoint);
+        if (radius >= groundRadius - PLAYER_RADIUS && radius <= groundRadius + PLAYER_COLLISION_HEIGHT) return true;
+      }
+    }
+    return false;
+  };
+
   useFrame(({ clock }, frameDelta) => {
     if (!city) return;
     const dt = Math.min(frameDelta, 0.05);
@@ -252,10 +273,13 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     city.group.rotation.x = city.spawnAngle + runtime.drum.angle;
     city.group.updateMatrixWorld(true);
     let support = findSupport(runtime.drum.playerX);
-    if (!support && (forward || backward)) {
+    const archWallCollision = support && (forward || backward)
+      ? intersectsArchWall(runtime.drum.playerX, support.radius)
+      : false;
+    if ((!support || archWallCollision) && (forward || backward)) {
       // Do not rotate the city out from under a grounded player into a model
-      // hole (notably around the arch openings). Treat that edge as a solid
-      // boundary; otherwise radial gravity drops the player through the map.
+      // hole or through an arch/tunnel side wall. Treat the contact as a solid
+      // boundary; otherwise the player can pass through structure or fall.
       runtime.drum.angle = previousAngle;
       runtime.drum.angularVelocity = 0;
       city.group.rotation.x = city.spawnAngle + previousAngle;
