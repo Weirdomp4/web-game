@@ -144,14 +144,18 @@ function blockGeometry(index: number): THREE.BufferGeometry {
       sourceAttributes.map(([name]) => [name, []]),
     );
     const uvValues: number[] = [];
-    const reflectUv = (value: number) => {
-      const phase = ((value % 2) + 2) % 2;
-      return phase <= 1 ? phase : 2 - phase;
-    };
+    let sourceUMin = Infinity, sourceUMax = -Infinity;
+    for (let corner = 0; corner < meta.nt; corner++) {
+      const u = sourceUvs[corner * 2];
+      sourceUMin = Math.min(sourceUMin, u);
+      sourceUMax = Math.max(sourceUMax, u);
+    }
+    const uRange = sourceUMax - sourceUMin || 1;
     for (let corner = 0; corner < meta.nt; corner++) {
       const original = indices[corner];
-      const u = reflectUv(sourceUvs[corner * 2]);
-      const v = reflectUv(sourceUvs[corner * 2 + 1]);
+      // Compress FBX's many U repeats to exactly one mirrored pair (0..2).
+      const u = 2 * (sourceUvs[corner * 2] - sourceUMin) / uRange;
+      const v = sourceUvs[corner * 2 + 1];
       const key = `${original}:${u}:${v}`;
       let next = remapped.get(key);
       if (next === undefined) {
@@ -216,11 +220,11 @@ export function buildMapObject(id: string): THREE.Group | null {
   for (const [meshIndex, mesh] of model.blocks.entries()) {
     let material = mapMaterial(mesh.material);
     if (id === '240' && meshIndex === 0 && material.map) {
-      // Reflect each FBX UV tile into one image tile, then clamp the sampler
-      // so the image is mirrored on the mesh rather than repeatedly tiled.
+      // This mesh gets one mirrored pair of the FBX-mapped texture, not the
+      // many repeated U tiles encoded in its FBX coordinates.
       const mirroredMaterial = material.clone();
       const mirroredTexture = material.map.clone();
-      mirroredTexture.wrapS = THREE.ClampToEdgeWrapping;
+      mirroredTexture.wrapS = THREE.MirroredRepeatWrapping;
       mirroredTexture.wrapT = THREE.ClampToEdgeWrapping;
       mirroredTexture.needsUpdate = true;
       mirroredMaterial.map = mirroredTexture;
