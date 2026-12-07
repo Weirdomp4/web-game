@@ -1,5 +1,6 @@
 /* Клавиатура: удержание + «нажато в этом кадре» (потребляется при чтении). */
 const down = new Set<string>();
+const virtualDown = new Set<string>();
 const pressed = new Set<string>();
 const PREVENT = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 let attached = false;
@@ -11,10 +12,10 @@ export const input = {
     attached = true;
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', () => { down.clear(); pressed.clear(); });
+    window.addEventListener('blur', () => { down.clear(); virtualDown.clear(); pressed.clear(); });
   },
   setCapture(fn: () => boolean) { captureMode = fn; },
-  isDown(code: string) { return down.has(code); },
+  isDown(code: string) { return down.has(code) || virtualDown.has(code); },
   wasPressed(code: string) { return pressed.has(code); },
   consumePress(code: string) {
     if (pressed.has(code)) { pressed.delete(code); return true; }
@@ -24,13 +25,23 @@ export const input = {
   release(code: string) { down.delete(code); },
   clearPressed() { pressed.clear(); },
   /** Снимок клавиатуры для контроллеров вроде барабана. */
-  snapshot() { return { down: new Set(down), pressed: new Set(pressed) }; },
+  snapshot() {
+    return { down: new Set([...down, ...virtualDown]), pressed: new Set(pressed) };
+  },
+  setVirtualAxis(x: number, y: number) {
+    virtualDown.clear();
+    if (y < -0.18) virtualDown.add('KeyW');
+    if (y > 0.18) virtualDown.add('KeyS');
+    if (x < -0.18) virtualDown.add('KeyA');
+    if (x > 0.18) virtualDown.add('KeyD');
+  },
   axis(): { x: number; y: number } {
+    const active = new Set([...down, ...virtualDown]);
     let x = 0, y = 0;
-    if (down.has('KeyW') || down.has('ArrowUp')) y -= 1;
-    if (down.has('KeyS') || down.has('ArrowDown')) y += 1;
-    if (down.has('KeyA') || down.has('ArrowLeft')) x -= 1;
-    if (down.has('KeyD') || down.has('ArrowRight')) x += 1;
+    if (active.has('KeyW') || active.has('ArrowUp')) y -= 1;
+    if (active.has('KeyS') || active.has('ArrowDown')) y += 1;
+    if (active.has('KeyA') || active.has('ArrowLeft')) x -= 1;
+    if (active.has('KeyD') || active.has('ArrowRight')) x += 1;
     return { x, y };
   },
 };
