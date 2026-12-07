@@ -25,6 +25,11 @@ const MAX_WALKABLE_STEP_UP = 0.9;
 const MAX_STAIR_STEP_UP = 1.4;
 const MAX_WALKABLE_STEP_DOWN = 1.4;
 const PLAYER_COLLISION_HEIGHT = 1.25;
+// Axial ranges of the two side stair runs in the city asset, after its fixed
+// scale and 180-degree Y orientation are applied.
+const SIDE_STAIR_X_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [-16.1, -14.1], [-24.9, -22.4],
+];
 const isWalkableCitySurface = (name: string) => !NON_WALKABLE_CITY_SURFACE.test(name);
 const WALKABLE_COLLISION_MATERIAL = new THREE.MeshBasicMaterial({
   color: '#32e875', wireframe: true, transparent: true, opacity: 0.9, depthWrite: false,
@@ -279,6 +284,14 @@ function CityWorld({ onExit, showCollision }: { onExit: () => void; showCollisio
         if (!hit.face || /shadow/i.test(hit.object.name)) continue;
         const stairCollisionFaces = hit.object.userData.cityStairCollisionFaces as Set<number> | undefined;
         if (allowWalkableRiser && stairCollisionFaces?.has(hit.faceIndex ?? -1)) continue;
+        const faceNormal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+        const stairLane = SIDE_STAIR_X_RANGES.some(([minX, maxX]) => x >= minX && x <= maxX);
+        // At the side-stair lanes, horizontal landings/ceilings are not side
+        // walls; counting their underside as a wall blocks the first tread.
+        if (stairLane && Math.abs(faceNormal.dot(WORLD_UP)) > 0.72) continue;
+        // The flower-bed lip (`m_kadan`) overlaps the side stair run in the
+        // source collision mesh. Its upward-sloped cap is not a vertical barrier.
+        if (stairLane && /kadan/i.test(hit.object.name) && faceNormal.dot(WORLD_UP) > 0.25) continue;
         const radius = hit.point.distanceTo(axisPoint);
         if (radius >= groundRadius + 0.08 && radius <= groundRadius + PLAYER_COLLISION_HEIGHT) return true;
       }
@@ -342,9 +355,7 @@ function CityWorld({ onExit, showCollision }: { onExit: () => void; showCollisio
       && supportHeightDelta >= -MAX_WALKABLE_STEP_DOWN,
     );
     const archWallCollision = support && (forward || backward) && !traversingStep
-      // At the base of a side staircase the player is still standing on the
-      // lower road, so `traversingStep` is not true yet. Permit only the tagged
-      // stair-riser triangles during this approach; all ordinary walls remain solid.
+      // Permit only the specifically tagged stair risers; ordinary walls remain solid.
       ? intersectsCityWall(runtime.drum.playerX, support.radius, true)
       : false;
     if ((!support || archWallCollision) && (forward || backward)) {
