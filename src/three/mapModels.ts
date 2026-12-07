@@ -169,9 +169,33 @@ export function buildMapObject(id: string): THREE.Group | null {
   group.name = model.id;
   group.userData.mapSource = 'Map models.zip';
   group.userData.mapFile = model.file;
-  for (const mesh of model.blocks) {
+  for (const [meshIndex, mesh] of model.blocks.entries()) {
     const object = new THREE.Mesh(blockGeometry(mesh.block), mapMaterial(mesh.material));
     object.name = MAP.materials[mesh.material].name;
+    if (id === '240' && meshIndex === 0) {
+      // In townNW_0 mesh0, faces 368–400 are the upward-facing treads of its
+      // three stair runs. Also tag only their edge-adjacent triangles as
+      // stair collision geometry; the rest of mesh0 remains ordinary walls.
+      const index = object.geometry.index;
+      if (index) {
+        const treadFaces = new Set<number>(Array.from({ length: 33 }, (_, i) => 368 + i));
+        const treadEdges = new Set<string>();
+        const edgeKey = (a: number, b: number) => a < b ? `${a}:${b}` : `${b}:${a}`;
+        for (const face of treadFaces) {
+          const a = index.getX(face * 3), b = index.getX(face * 3 + 1), c = index.getX(face * 3 + 2);
+          treadEdges.add(edgeKey(a, b)); treadEdges.add(edgeKey(b, c)); treadEdges.add(edgeKey(c, a));
+        }
+        const collisionFaces = new Set(treadFaces);
+        for (let face = 0; face < index.count / 3; face++) {
+          const a = index.getX(face * 3), b = index.getX(face * 3 + 1), c = index.getX(face * 3 + 2);
+          if (treadEdges.has(edgeKey(a, b)) || treadEdges.has(edgeKey(b, c)) || treadEdges.has(edgeKey(c, a))) {
+            collisionFaces.add(face);
+          }
+        }
+        object.userData.cityStairTreadFaces = treadFaces;
+        object.userData.cityStairCollisionFaces = collisionFaces;
+      }
+    }
     object.frustumCulled = false;
     group.add(object);
   }

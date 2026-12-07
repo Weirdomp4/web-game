@@ -182,8 +182,11 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     raycaster.near = 0.001;
     raycaster.far = city?.maxRadius ?? 100;
     const hits = raycaster.intersectObjects(city?.group.children ?? [], true);
-    let support: { point: THREE.Vector3; normal: THREE.Vector3; radius: number } | null = null;
+    type SupportHit = { point: THREE.Vector3; normal: THREE.Vector3; radius: number; stairTread: boolean };
+    let support: SupportHit | null = null;
+    let stairTread: SupportHit | null = null;
     let closestRadiusDelta = Infinity;
+    let closestStairDelta = Infinity;
     for (const hit of hits) {
       if (!hit.face) continue;
       const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
@@ -195,15 +198,28 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       // below it. Never promote that hit to ground in one step; stairs remain
       // traversable because each successive tread is below this threshold.
       if (radius - supportRadius.current > MAX_WALKABLE_STEP_UP) continue;
-      const delta = Math.abs(radius - supportRadius.current);
-      // Follow the same continuous walkable layer instead of jumping between
-      // a roadway, an overhang and the roof on adjacent frames.
-      if (delta < closestRadiusDelta) {
-        support = { point: hit.point, normal, radius };
+      const signedDelta = radius - supportRadius.current;
+      const delta = Math.abs(signedDelta);
+      const treadFaces = hit.object.userData.cityStairTreadFaces as Set<number> | undefined;
+      const candidate: SupportHit = {
+        point: hit.point,
+        normal,
+        radius,
+        stairTread: treadFaces?.has(hit.faceIndex ?? -1) ?? false,
+      };
+      // Prefer a specific mesh0 stair tread over the parallel lower road
+      // surface; non-stair triangles from that mesh retain normal wall collision.
+      if (candidate.stairTread && delta > 0.08 && delta <= MAX_WALKABLE_STEP_DOWN) {
+        if (delta < closestStairDelta) {
+          stairTread = candidate;
+          closestStairDelta = delta;
+        }
+      } else if (delta < closestRadiusDelta) {
+        support = candidate;
         closestRadiusDelta = delta;
       }
     }
-    return support;
+    return stairTread ?? support;
   };
 
   const intersectsCityWall = (x: number, groundRadius: number, allowWalkableRiser: boolean) => {
@@ -219,7 +235,8 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       const hits = raycaster.intersectObjects(city.group.children, true);
       for (const hit of hits) {
         if (!hit.face || /shadow/i.test(hit.object.name)) continue;
-        if (allowWalkableRiser && isWalkableCitySurface(hit.object.name)) continue;
+        const stairCollisionFaces = hit.object.userData.cityStairCollisionFaces as Set<number> | undefined;
+        if (allowWalkableRiser && stairCollisionFaces?.has(hit.faceIndex ?? -1)) continue;
         const radius = hit.point.distanceTo(axisPoint);
         if (radius >= groundRadius + 0.08 && radius <= groundRadius + PLAYER_COLLISION_HEIGHT) return true;
       }
@@ -278,6 +295,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     const supportHeightDelta = support ? support.radius - supportRadius.current : 0;
     const traversingStep = Boolean(
       support
+      && support.stairTread
       && Math.abs(supportHeightDelta) > 0.08
       && supportHeightDelta <= MAX_WALKABLE_STEP_UP
       && supportHeightDelta >= -MAX_WALKABLE_STEP_DOWN,
@@ -316,7 +334,8 @@ function CityWorld({ onExit }: { onExit: () => void }) {
           raycaster.far = wallDistance;
           wall = raycaster.intersectObjects(city.group.children, true).find((hit) => {
             if (!hit.face || /shadow/i.test(hit.object.name)) return false;
-            if (traversingStep && isWalkableCitySurface(hit.object.name)) return false;
+            const stairCollisionFaces = hit.object.userData.cityStairCollisionFaces as Set<number> | undefined;
+            if (traversingStep && stairCollisionFaces?.has(hit.faceIndex ?? -1)) return false;
             const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
             return Math.abs(normal.y) < 0.65 && Math.abs(normal.x) > 0.35;
           });
