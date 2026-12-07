@@ -22,6 +22,7 @@ const AXIS = new THREE.Vector3(1, 0, 0);
 // gaps and drop the player through otherwise walkable ground.
 const NON_WALKABLE_CITY_SURFACE = /shadow|tun_yane|tun_sokumen|busstop|roof|arch/i;
 const MAX_WALKABLE_STEP_UP = 0.9;
+const MAX_WALKABLE_STEP_DOWN = 1.4;
 const PLAYER_COLLISION_HEIGHT = 1.25;
 const isWalkableCitySurface = (name: string) => !NON_WALKABLE_CITY_SURFACE.test(name);
 
@@ -205,7 +206,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     return support;
   };
 
-  const intersectsCityWall = (x: number, groundRadius: number) => {
+  const intersectsCityWall = (x: number, groundRadius: number, allowWalkableRiser: boolean) => {
     if (!city) return false;
     // Probe the full vertical body volume along the radial axis. Any actual
     // surface between the feet and head blocks movement, independent of its
@@ -218,6 +219,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       const hits = raycaster.intersectObjects(city.group.children, true);
       for (const hit of hits) {
         if (!hit.face || /shadow/i.test(hit.object.name)) continue;
+        if (allowWalkableRiser && isWalkableCitySurface(hit.object.name)) continue;
         const radius = hit.point.distanceTo(axisPoint);
         if (radius >= groundRadius + 0.08 && radius <= groundRadius + PLAYER_COLLISION_HEIGHT) return true;
       }
@@ -273,8 +275,15 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     city.group.rotation.x = city.spawnAngle + runtime.drum.angle;
     city.group.updateMatrixWorld(true);
     let support = findSupport(runtime.drum.playerX);
-    const archWallCollision = support && (forward || backward)
-      ? intersectsCityWall(runtime.drum.playerX, support.radius)
+    const supportHeightDelta = support ? support.radius - supportRadius.current : 0;
+    const traversingStep = Boolean(
+      support
+      && Math.abs(supportHeightDelta) > 0.08
+      && supportHeightDelta <= MAX_WALKABLE_STEP_UP
+      && supportHeightDelta >= -MAX_WALKABLE_STEP_DOWN,
+    );
+    const archWallCollision = support && (forward || backward) && !traversingStep
+      ? intersectsCityWall(runtime.drum.playerX, support.radius, traversingStep)
       : false;
     if ((!support || archWallCollision) && (forward || backward)) {
       // Do not rotate the city out from under a grounded player into a model
@@ -294,6 +303,8 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     if (Math.abs(deltaX) > 1e-5) {
       // Sweep the player's height against all model faces; unlike support
       // classification this must include walls that share floor materials.
+      // Nearby walkable risers are exempted below, while structural walls
+      // remain blocking during stair movement.
       const wallDistance = Math.abs(deltaX) + PLAYER_RADIUS;
       let wall: THREE.Intersection | undefined;
       for (const height of [0.2, 0.75, 1.2]) {
@@ -305,6 +316,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
           raycaster.far = wallDistance;
           wall = raycaster.intersectObjects(city.group.children, true).find((hit) => {
             if (!hit.face || /shadow/i.test(hit.object.name)) return false;
+            if (traversingStep && isWalkableCitySurface(hit.object.name)) return false;
             const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
             return Math.abs(normal.y) < 0.65 && Math.abs(normal.x) > 0.35;
           });
