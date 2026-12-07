@@ -26,9 +26,38 @@ const MAX_STAIR_STEP_UP = 1.4;
 const MAX_WALKABLE_STEP_DOWN = 1.4;
 const PLAYER_COLLISION_HEIGHT = 1.25;
 const isWalkableCitySurface = (name: string) => !NON_WALKABLE_CITY_SURFACE.test(name);
+const WALKABLE_COLLISION_MATERIAL = new THREE.MeshBasicMaterial({
+  color: '#32e875', wireframe: true, transparent: true, opacity: 0.9, depthWrite: false,
+});
+const WALL_COLLISION_MATERIAL = new THREE.MeshBasicMaterial({
+  color: '#ff4d5f', wireframe: true, transparent: true, opacity: 0.9, depthWrite: false,
+});
+
+function buildCollisionOverlay(model: THREE.Group) {
+  const overlay = new THREE.Group();
+  overlay.name = 'city collision debug overlay';
+  overlay.visible = false;
+  for (const child of model.children) {
+    if (!(child instanceof THREE.Mesh)) continue;
+    const wire = new THREE.Mesh(
+      child.geometry,
+      isWalkableCitySurface(child.name) ? WALKABLE_COLLISION_MATERIAL : WALL_COLLISION_MATERIAL,
+    );
+    wire.name = `collision:${child.name}`;
+    wire.position.copy(child.position);
+    wire.quaternion.copy(child.quaternion);
+    wire.scale.copy(child.scale);
+    wire.renderOrder = 10;
+    wire.frustumCulled = child.frustumCulled;
+    overlay.add(wire);
+  }
+  model.add(overlay);
+  return overlay;
+}
 
 type City = {
   group: THREE.Group;
+  collisionOverlay: THREE.Group;
   rig: AcPlayerRig;
   minX: number;
   maxX: number;
@@ -38,7 +67,7 @@ type City = {
   maxRadius: number;
 };
 
-function CityWorld({ onExit }: { onExit: () => void }) {
+function CityWorld({ onExit, showCollision }: { onExit: () => void; showCollision: boolean }) {
   const { camera, scene } = useThree();
   const [city, setCity] = useState<City | null>(null);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
@@ -64,6 +93,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       // orientation correction on the model; only the parent axle group spins.
       model.rotation.y = Math.PI;
       model.updateMatrixWorld(true);
+      const collisionOverlay = buildCollisionOverlay(model);
       const bounds = new THREE.Box3().setFromObject(model);
       const maxRadius = Math.max(
         ...[
@@ -136,7 +166,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       supportRadius.current = spawnRadius;
       supportInitialized.current = true;
       playerPosition.current.set(spawnX, DRUM_CENTER_Y + spawnRadius + PLAYER_CLEARANCE, 0);
-      setCity({ group, rig, minX, maxX, spawnX, spawnRadius, spawnAngle, maxRadius: Math.max(DRUM_RADIUS, maxRadius) });
+      setCity({ group, collisionOverlay, rig, minX, maxX, spawnX, spawnRadius, spawnAngle, maxRadius: Math.max(DRUM_RADIUS, maxRadius) });
     })().catch((error: unknown) => console.error('City scene failed to load', error));
     return () => {
       cancelled = true;
@@ -163,6 +193,11 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       delete (window as unknown as { __acCity?: unknown }).__acCity;
     };
   }, [city, scene]);
+
+  useEffect(() => {
+    if (!city) return;
+    city.collisionOverlay.visible = showCollision;
+  }, [city, showCollision]);
 
   useEffect(() => {
     if (!city) return;
@@ -430,6 +465,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
 }
 
 export default function CityScene({ onExit }: { onExit: () => void }) {
+  const [showCollision, setShowCollision] = useState(false);
   return <>
     <Canvas
       dpr={[1, 1.75]}
@@ -442,12 +478,23 @@ export default function CityScene({ onExit }: { onExit: () => void }) {
       <fog attach="fog" args={['#bfe3f2', 28, 110]} />
       <hemisphereLight args={['#eaf7ff', '#60745d', 1.7]} />
       <directionalLight position={[5, 11, 7]} intensity={2.1} color="#fff4dc" castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} />
-      <CityWorld onExit={onExit} />
+      <CityWorld onExit={onExit} showCollision={showCollision} />
     </Canvas>
     <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between p-4">
       <div className="rounded-2xl border border-white/20 bg-[#16262acc] px-4 py-3 text-white shadow-lg backdrop-blur">
         <div className="text-sm font-black">Прогулка по городу</div>
         <div className="mt-1 text-[11px] text-white/70">WASD — ходьба · Shift — бег · Esc — выход</div>
+        <label className="pointer-events-auto mt-2 flex cursor-pointer items-center gap-2 text-xs text-white/90">
+          <input
+            type="checkbox"
+            checked={showCollision}
+            onChange={(event) => setShowCollision(event.target.checked)}
+            className="accent-emerald-400"
+          />
+          Показать коллизии
+          <span className="text-emerald-300">● пол</span>
+          <span className="text-rose-300">● стены</span>
+        </label>
       </div>
       <button className="pointer-events-auto rounded-xl border border-white/20 bg-[#16262acc] px-4 py-3 text-sm font-black text-white" onClick={onExit}>В барабан</button>
     </div>
