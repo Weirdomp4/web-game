@@ -189,10 +189,16 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     let closestStairDelta = Infinity;
     for (const hit of hits) {
       if (!hit.face) continue;
+      const treadFaces = hit.object.userData.cityStairTreadFaces as Set<number> | undefined;
+      const isStairTread = treadFaces?.has(hit.faceIndex ?? -1) ?? false;
       const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
       const normalY = normal.dot(WORLD_UP);
       const radius = hit.point.distanceTo(axisPoint);
-      if (normalY <= 0.35) continue;
+      // The stair treads in mesh0 are deliberately sloped relative to the
+      // drum axis; at the current drum angle their world-up component is lower
+      // than ordinary floors, so give those known tread triangles a gentler
+      // support-normal threshold.
+      if (normalY <= (isStairTread ? 0.05 : 0.35)) continue;
       if (!isWalkableCitySurface(hit.object.name)) continue;
       // A ray can see an arch roof or upper landing while the player is still
       // below it. Never promote that hit to ground in one step; stairs remain
@@ -200,12 +206,11 @@ function CityWorld({ onExit }: { onExit: () => void }) {
       if (radius - supportRadius.current > MAX_WALKABLE_STEP_UP) continue;
       const signedDelta = radius - supportRadius.current;
       const delta = Math.abs(signedDelta);
-      const treadFaces = hit.object.userData.cityStairTreadFaces as Set<number> | undefined;
       const candidate: SupportHit = {
         point: hit.point,
         normal,
         radius,
-        stairTread: treadFaces?.has(hit.faceIndex ?? -1) ?? false,
+        stairTread: isStairTread,
       };
       // Prefer a specific mesh0 stair tread over the parallel lower road
       // surface; non-stair triangles from that mesh retain normal wall collision.
