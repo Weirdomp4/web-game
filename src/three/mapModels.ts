@@ -144,9 +144,14 @@ function blockGeometry(index: number): THREE.BufferGeometry {
       sourceAttributes.map(([name]) => [name, []]),
     );
     const uvValues: number[] = [];
+    const reflectUv = (value: number) => {
+      const phase = ((value % 2) + 2) % 2;
+      return phase <= 1 ? phase : 2 - phase;
+    };
     for (let corner = 0; corner < meta.nt; corner++) {
       const original = indices[corner];
-      const u = sourceUvs[corner * 2], v = sourceUvs[corner * 2 + 1];
+      const u = reflectUv(sourceUvs[corner * 2]);
+      const v = reflectUv(sourceUvs[corner * 2 + 1]);
       const key = `${original}:${u}:${v}`;
       let next = remapped.get(key);
       if (next === undefined) {
@@ -211,12 +216,12 @@ export function buildMapObject(id: string): THREE.Group | null {
   for (const [meshIndex, mesh] of model.blocks.entries()) {
     let material = mapMaterial(mesh.material);
     if (id === '240' && meshIndex === 0 && material.map) {
-      // Keep the FBX UV coordinates verbatim. Mirror the texture sampler across
-      // UV tile boundaries, and isolate this setting from other cached materials.
+      // Reflect each FBX UV tile into one image tile, then clamp the sampler
+      // so the image is mirrored on the mesh rather than repeatedly tiled.
       const mirroredMaterial = material.clone();
       const mirroredTexture = material.map.clone();
-      mirroredTexture.wrapS = THREE.MirroredRepeatWrapping;
-      mirroredTexture.wrapT = THREE.MirroredRepeatWrapping;
+      mirroredTexture.wrapS = THREE.ClampToEdgeWrapping;
+      mirroredTexture.wrapT = THREE.ClampToEdgeWrapping;
       mirroredTexture.needsUpdate = true;
       mirroredMaterial.map = mirroredTexture;
       material = mirroredMaterial;
