@@ -222,6 +222,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
     updateDrum(dt, true, cityKeys, {
       minPlayerX: city.minX,
       maxPlayerX: city.maxX,
+      rotationRadius: city.spawnRadius,
     });
     const inputX = Number(keys.down.has('KeyD') || keys.down.has('ArrowRight'))
       - Number(keys.down.has('KeyA') || keys.down.has('ArrowLeft'));
