@@ -36,7 +36,7 @@ function CityWorld({ onExit }: { onExit: () => void }) {
   const supportRadius = useRef(DRUM_RADIUS);
   const supportInitialized = useRef(false);
   const fallSpeed = useRef(0);
-  const cityNormal = useRef(new THREE.Vector3(0, 1, 0));
+  const smoothedUp = useRef(new THREE.Vector3(0, 1, 0));
   const playerPosition = useRef(new THREE.Vector3(0, DRUM_TOP_Y, 0));
 
   useEffect(() => {
@@ -269,16 +269,22 @@ function CityWorld({ onExit }: { onExit: () => void }) {
         // when the ray crosses neighboring collision triangles.
         supportRadius.current = THREE.MathUtils.damp(supportRadius.current, support.radius, 14, dt);
       }
-      up = support.normal;
+      // Triangle normals are flat-shaded and can change abruptly at mesh
+      // boundaries. Filter the orientation as well as the height; otherwise
+      // the player and follow-camera snap their up vector and make the whole
+      // town appear to jerk/roll when stepping between adjacent planes.
+      smoothedUp.current.lerp(support.normal, 1 - Math.exp(-dt * 7)).normalize();
+      up = smoothedUp.current;
       playerPosition.current.copy(axisPoint).addScaledVector(WORLD_UP, supportRadius.current + PLAYER_CLEARANCE);
     } else {
       // No supporting city triangle: radial gravity pulls the player toward the axle.
       supportInitialized.current = true;
       fallSpeed.current += GRAVITY * dt;
       supportRadius.current = Math.max(0, supportRadius.current - fallSpeed.current * dt);
+      smoothedUp.current.lerp(WORLD_UP, 1 - Math.exp(-dt * 7)).normalize();
+      up = smoothedUp.current;
       playerPosition.current.copy(axisPoint).addScaledVector(WORLD_UP, supportRadius.current);
     }
-    cityNormal.current.copy(up);
 
     city.rig.group.position.copy(playerPosition.current);
     const alignUp = new THREE.Quaternion().setFromUnitVectors(WORLD_UP, up);
