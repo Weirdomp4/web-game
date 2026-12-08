@@ -1,0 +1,384 @@
+@import "tailwindcss";
+
+@theme {
+  --font-game: "Nunito", "Arial Rounded MT Bold", "Segoe UI", sans-serif;
+  --color-cream: #fdf6dc;
+  --color-bark: #462e1e;
+  --color-teal: #2794b0;
+  --color-sky: #4aa3e8;
+}
+
+html, body, #root { height: 100%; margin: 0; overflow: hidden; background: #6c6684; }
+body { font-family: var(--font-game); color: #462e1e; -webkit-font-smoothing: antialiased; user-select: none; }
+canvas { display: block; }
+input, textarea { user-select: text; }
+
+.mobile-game-joystick { display: none; }
+@media (pointer: coarse) and (max-width: 900px) {
+  .mobile-game-joystick {
+    display: block;
+    left: max(1.25rem, env(safe-area-inset-left));
+    bottom: max(1.25rem, env(safe-area-inset-bottom));
+    width: 128px;
+    height: 128px;
+  }
+}
+
+/* ---- HUD: точная копия часов/даты из AC:GC (crop_hud.jpg) ---- */
+.ac-circ {
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 9999px; font-weight: 900; line-height: 1; font-style: italic;
+}
+.ac-date {
+  width: 40px; height: 40px; font-size: 20px;
+  background: #f4ff8a; color: #4a2414;
+  border: 3.5px solid #4a2414;
+  box-shadow: 0 2px 0 rgba(30, 14, 6, 0.55);
+}
+.ac-date-dot {
+  width: 9px; height: 9px; border-radius: 9999px;
+  background: #fff222; border: 2px solid #4a2414;
+  margin-bottom: 4px;
+}
+.ac-dow {
+  width: 34px; height: 34px; font-size: 13px; font-style: italic;
+  background: #4f2600; color: #fffdf0;
+  box-shadow: 0 2px 0 rgba(20, 10, 0, 0.55);
+}
+.ac-digit {
+  position: relative;
+  width: 28px; height: 28px; font-size: 17px;
+  background: #ffffff; color: #461e0c;
+  border: 2.5px solid #461e0c;
+  box-shadow: 0 2px 0 rgba(20, 10, 0, 0.45);
+}
+.ac-digit::before, .ac-digit::after {
+  content: ""; position: absolute; top: 50%; width: 4px; height: 2px;
+  background: #461e0c; transform: translateY(-50%);
+}
+.ac-digit::before { left: 1px; }
+.ac-digit::after { right: 1px; }
+.ac-colon {
+  display: flex; flex-direction: column; gap: 5px; margin: 0 1px;
+}
+.ac-colon span {
+  width: 6px; height: 6px; border-radius: 9999px;
+  background: #e68a14; border: 1.5px solid #461e0c;
+}
+.ac-ampm {
+  min-width: 30px; height: 28px; padding: 0 6px;
+  font-size: 11px; background: #4a080c; color: #f6ff8a;
+  border: 2px solid #300406;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+/* ---- Фиолетовый пузырь «Ваши средства» в Nook 'n' Go (hi_nook.jpg) ---- */
+.nook-funds {
+  background: radial-gradient(ellipse at 35% 30%, rgba(128, 86, 198, 0.92), rgba(84, 46, 148, 0.94));
+  border: 3px solid rgba(206, 184, 245, 0.55);
+  border-radius: 48% 52% 46% 54% / 56% 50% 50% 44%;
+  box-shadow: 0 6px 18px rgba(15, 6, 36, 0.5);
+  padding: 10px 24px 12px;
+  color: #ffffff;
+}
+
+/* ---- Облако диалога AC:GC (hi_nook.jpg / f56.jpg) ---- */
+.ac-dialog-svg {
+  filter: drop-shadow(0 6px 14px rgba(18, 12, 34, 0.42));
+}
+.choice-bubble {
+  background: linear-gradient(180deg, #fff6a6 0%, #fae062 100%);
+  border: 4px solid #fffbe0;
+  box-shadow: 0 8px 18px rgba(24, 16, 40, 0.42);
+  border-radius: 46% 54% 48% 52% / 58% 54% 46% 42%;
+}
+
+/* ---- Инвентарь AC:GC в белый горошек (hi_inv_sub.jpg) ---- */
+.inv-cloud {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.88) 38%, transparent 40%),
+    radial-gradient(rgba(255, 255, 255, 0.88) 38%, transparent 40%);
+  background-size: 52px 52px, 52px 52px;
+  background-position: 0 0, 26px 26px;
+  background-color: #f9efc0;
+  border: 5px solid #fffbe8;
+  border-radius: 48% 52% 50% 50% / 52% 48% 52% 48%;
+  box-shadow: 0 18px 44px rgba(15, 12, 35, 0.52);
+}
+
+/* 15 сине-лавандовых круглых слотов с полумесяцем глубины (как в hi_inv_sub.jpg) */
+.ac-slot {
+  width: 56px; height: 56px; border-radius: 9999px;
+  background: #6c72ec;
+  box-shadow: inset 0 0 0 3.5px #575dd6, inset 6px -4px 0 0 #4a4fc2;
+  position: relative; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: transform .1s ease-out, box-shadow .1s;
+}
+.ac-slot:hover { transform: scale(1.07); }
+.ac-slot.empty {
+  background: #a49894;
+  box-shadow: inset 0 0 0 3.5px #6f76ea, inset -16px 0 0 0 #b8bef4;
+}
+.ac-slot.selected {
+  box-shadow: inset 0 0 0 3.5px #fff, 0 0 0 3px #f6d040;
+}
+.ac-slot.grabbed {
+  opacity: 0.55; transform: scale(0.92);
+}
+.ac-slot .count {
+  position: absolute; right: 2px; bottom: 0px;
+  font-size: 14px; font-weight: 900; color: #fff;
+  text-shadow: -1.5px -1.5px 0 #1e2860, 1.5px -1.5px 0 #1e2860, -1.5px 1.5px 0 #1e2860, 1.5px 1.5px 0 #1e2860;
+}
+
+/* 10 розовых слотов писем (hi_inv_sub.jpg) */
+.ac-letter-slot {
+  width: 48px; height: 48px; border-radius: 9999px;
+  background: #f06078;
+  box-shadow: inset 0 0 0 3px #dc425c;
+  position: relative; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: transform .1s ease-out;
+}
+.ac-letter-slot:hover { transform: scale(1.08); }
+.ac-letter-slot.empty {
+  background: #ff9c5a;
+  box-shadow: inset 0 0 0 3px #e84858, inset -11px 4px 0 0 #f8748a;
+}
+.ac-letter-slot.selected {
+  box-shadow: inset 0 0 0 3px #fff, 0 0 0 3px #f6d040;
+}
+
+/* Волнистая лавандовая панель Mail (hi_mail.jpg) */
+.mail-wave-panel {
+  background-color: #8f96f2;
+  background-image: repeating-linear-gradient(
+    -20deg,
+    rgba(255, 255, 255, 0.08) 0px,
+    rgba(255, 255, 255, 0.08) 6px,
+    transparent 6px,
+    transparent 16px
+  );
+  border: 5px solid #635cc8;
+  border-radius: 44% 56% 42% 58% / 22% 28% 24% 26%;
+  box-shadow: 0 12px 28px rgba(24, 18, 64, 0.45);
+}
+.mail-slot {
+  width: 48px; height: 48px; border-radius: 9999px;
+  background: rgba(154, 48, 86, 0.62);
+  border: 3px solid #dc2a3c;
+  display: flex; align-items: center; justify-content: center;
+  position: relative; cursor: pointer; transition: transform .1s;
+}
+.mail-slot:hover { transform: scale(1.08); }
+.mail-slot.selected { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #ffde4a; }
+
+/* Голубой овальный попап подменю AC:GC (hi_inv_sub.jpg / hi_bury.jpg) */
+.ac-submenu {
+  background: linear-gradient(180deg, #dcf8ff 0%, #bfefff 100%);
+  border: 4px solid #6862c8;
+  border-radius: 46% 54% 48% 52% / 38% 44% 40% 42%;
+  box-shadow: 0 10px 24px rgba(18, 18, 52, 0.45);
+  min-width: 148px;
+  padding: 12px 20px;
+}
+
+/* Жёлтый овальный бейдж названия предмета (hi_bury.jpg) */
+.ac-tooltip-pill {
+  background: linear-gradient(180deg, #fff58f 0%, #f5df54 100%);
+  border: 3px solid #b89828;
+  border-radius: 9999px;
+  box-shadow: 0 4px 10px rgba(25, 18, 8, 0.4);
+  color: #3a2414;
+  font-weight: 900;
+  font-size: 14px;
+  padding: 2px 14px;
+  white-space: nowrap;
+}
+
+/* Энциклопедия рыб (hi_fish.jpg) */
+.fish-panel {
+  background-color: #a6b0f8;
+  background-image: radial-gradient(rgba(255,255,255,0.22) 28%, transparent 30%);
+  background-size: 38px 38px;
+  border: 5px solid #727ee0;
+  border-radius: 34% 34% 34% 34% / 26% 26% 26% 26%;
+  box-shadow: 0 18px 42px rgba(18, 22, 68, 0.55);
+}
+.bug-panel {
+  background-color: #f0a4ac;
+  background-image: radial-gradient(rgba(255,255,255,0.22) 28%, transparent 30%);
+  background-size: 38px 38px;
+  border: 5px solid #c94e5c;
+  border-radius: 34% 34% 34% 34% / 26% 26% 26% 26%;
+  box-shadow: 0 18px 42px rgba(68, 18, 24, 0.55);
+}
+
+/* Доска объявлений AC:GC (hi_board.jpg) */
+.board-frame {
+  background: repeating-radial-gradient(
+    ellipse at 50% 50%,
+    #f2cb38 0px, #f2cb38 8px,
+    #bd6e1a 8px, #bd6e1a 15px
+  );
+  border: 6px solid #5c1c10;
+  border-radius: 42% 42% 42% 42% / 26% 26% 26% 26%;
+  box-shadow: 0 20px 50px rgba(20, 10, 6, 0.62);
+}
+
+/* Круглый iris-переход при входе/выходе в дом и магазин (v2_s04.jpg) */
+.iris-mask {
+  position: fixed; inset: 0; z-index: 60; pointer-events: none;
+  background: #000000;
+  transition: clip-path 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.iris-open { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); opacity: 0; transition: opacity 0.1s; }
+
+/* Общие утилиты */
+.teal-text { color: #2794b0; letter-spacing: 0.04em; text-shadow: 0 1px 0 #fff; }
+.name-bar {
+  background: linear-gradient(90deg, rgba(130, 185, 240, 0.55), rgba(130, 185, 240, 0.65), rgba(130, 185, 240, 0.45));
+  border-radius: 9999px;
+}
+.keycap {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 6px;
+  background: #fffdf4; color: #462e1e; font-weight: 900; font-size: 11px;
+  box-shadow: 0 2px 0 #bda98a; border: 1px solid #dfd0b4;
+}
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 9px 20px; border-radius: 9999px; font-weight: 900; font-size: 15px;
+  cursor: pointer; transition: transform .1s ease-out, filter .1s, opacity .15s;
+  border: 3px solid #462e1e;
+}
+.btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.04); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: 0.48; cursor: not-allowed; }
+.btn-primary { background: #f8c644; color: #462e1e; box-shadow: 0 3.5px 0 #462e1e; }
+.btn-secondary { background: #fffdf5; color: #462e1e; box-shadow: 0 3.5px 0 #462e1e; }
+.btn-green { background: #44b84a; color: #fff; box-shadow: 0 3.5px 0 #215e24; border-color: #215e24; }
+.btn-red { background: #dc3636; color: #fff; box-shadow: 0 3.5px 0 #6e1616; border-color: #6e1616; }
+
+.panel {
+  background: #fdf6dc;
+  border: 6px solid #fffbe8;
+  border-radius: 30px;
+  box-shadow: 0 0 0 5px #74b0ec, 0 18px 42px rgba(18, 22, 52, 0.5);
+}
+.hint-pill {
+  background: rgba(28, 22, 42, 0.74);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  border: 1.5px solid rgba(255, 250, 225, 0.25);
+  border-radius: 9999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+
+@keyframes toast-in { from { opacity: 0; transform: translateY(-10px) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
+.anim-toast { animation: toast-in .22s ease-out; }
+.anim-bob { animation: bob .68s ease-in-out infinite; }
+.anim-blink { animation: blink .95s steps(2) infinite; }
+.anim-fade { animation: fade-in .18s ease-out; }
+.anim-pop { animation: pop-in .18s cubic-bezier(0.2, 0.9, 0.3, 1.15); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+.anim-press { animation: press-blink 1.5s ease-in-out infinite; }
+@keyframes press-blink { 0%, 100% { opacity: 1 } 50% { opacity: 0.25 } }
+
+/* ---------------- City Folk: деревянный заглавный логотип ---------------- */
+.ac-title-logo {
+  position: relative; width: 520px; height: 330px; display: flex; flex-direction: column; align-items: center;
+  filter: drop-shadow(0 18px 22px rgba(20, 28, 45, .38));
+  transform-origin: center center;
+}
+.ac-title-logo::before {
+  content: ""; position: absolute; inset: 38px 8px 12px; border-radius: 44% 39% 35% 42% / 32% 35% 38% 36%;
+  background:
+    repeating-linear-gradient(2deg, rgba(255,255,255,.035) 0 3px, rgba(0,0,0,.035) 3px 6px),
+    linear-gradient(180deg, #b7793f 0%, #96602f 52%, #77451f 100%);
+  border: 7px solid #5d3519; box-shadow: inset 0 0 0 5px #d59a58, inset 0 -12px 24px rgba(56,28,8,.35), 0 8px 0 #4c2c15;
+}
+.ac-title-clock {
+  position: absolute; z-index: 3; top: 0; left: 50%; transform: translateX(-50%);
+  width: 82px; height: 82px; border-radius: 50%; background: #f7edc8; border: 7px solid #6d4223;
+  box-shadow: inset 0 0 0 4px #d5ad65, 0 4px 0 #422613;
+}
+.ac-title-clock::before { content: ""; position: absolute; inset: 13px; border: 2px dashed #9a723d; border-radius: 50%; }
+.ac-title-clock-hand { position: absolute; left: 50%; top: 50%; width: 4px; height: 24px; background: #59401f; transform-origin: 50% 100%; transform: translate(-50%,-100%) rotate(28deg); border-radius: 3px; }
+.ac-title-clock-hand::after { content: ""; position: absolute; left: -8px; bottom: -7px; width: 20px; height: 4px; background: #59401f; border-radius: 3px; transform: rotate(28deg); transform-origin: right center; }
+.ac-title-welcome { position: relative; z-index: 2; margin-top: 70px; color: #fff3c4; font-size: 24px; font-weight: 900; letter-spacing: .02em; text-shadow: 0 2px 0 #5b3519; }
+.ac-title-animal, .ac-title-crossing {
+  position: relative; z-index: 2; color: #ffd85b; font-weight: 900; line-height: .88; letter-spacing: -.055em;
+  -webkit-text-stroke: 3px #68401e; paint-order: stroke fill; text-shadow: 0 5px 0 #6a3e1d, 0 9px 12px rgba(44,23,7,.35);
+}
+.ac-title-animal { margin-top: 2px; font-size: 82px; transform: rotate(-3deg); }
+.ac-title-crossing { margin-top: 3px; font-size: 78px; transform: rotate(-3deg); }
+.ac-title-crossing sup { font-size: 16px; -webkit-text-stroke: 1px #68401e; vertical-align: top; margin-left: 3px; }
+.ac-title-plaque { position: relative; z-index: 2; margin-top: 18px; padding: 5px 35px 7px; color: #fff7db; background: linear-gradient(#e9e1c7,#cfc3a2); border: 4px solid #5c381d; border-radius: 7px; box-shadow: 0 4px 0 #4b2d16, inset 0 0 0 2px #fff8e2; transform: rotate(-1deg); }
+.ac-title-plaque span { font-size: 28px; font-weight: 900; letter-spacing: .12em; color: #4c3423; }
+.ac-title-chain { position: absolute; top: 17px; width: 5px; height: 72px; border-left: 3px solid #5b5b5d; border-right: 2px solid #d7d7cf; z-index: 1; }
+.ac-title-chain-left { left: 96px; transform: rotate(8deg); }
+.ac-title-chain-right { right: 96px; transform: rotate(-8deg); }
+.ac-title-a { display: inline-flex; align-items: center; justify-content: center; width: 31px; height: 31px; border-radius: 50%; color: #35516c; background: #fffbe6; border: 2px solid #35516c; font-size: 19px; box-shadow: 0 3px 0 #35516c; }
+@media (max-width: 700px) { .ac-title-logo { zoom: .72; } }
+
+/* ---------------- City Folk: экранная клавиатура Ровера ---------------- */
+.ac-keyboard-window, .ac-clock-window {
+  position: absolute; z-index: 50; left: 50%; bottom: 18px; transform: translateX(-50%); width: 610px; max-width: 96vw;
+  padding: 18px 24px 20px; border-radius: 30px 30px 24px 24px; border: 5px solid #fff9e8;
+  background: linear-gradient(180deg, #eaf8ff, #cfeaff); box-shadow: 0 0 0 5px #5b87c9, 0 18px 45px rgba(12,24,48,.5);
+}
+.ac-keyboard-rover { width: fit-content; margin: -36px auto 8px; padding: 3px 27px 5px; border-radius: 999px; background: #c8e56a; border: 3px solid #f3ffc0; color: #26301d; font-size: 19px; font-weight: 900; box-shadow: 0 3px 8px rgba(20,30,20,.25); }
+.ac-keyboard-question { text-align: center; font-size: 18px; font-weight: 900; color: #304b6b; margin-bottom: 10px; }
+.ac-keyboard-screen { position: relative; display: flex; align-items: center; height: 62px; padding: 0 18px; border: 3px solid #6b83a8; border-radius: 13px; background: #fffdf0; box-shadow: inset 0 3px 8px rgba(40,55,80,.15); }
+.ac-keyboard-input { width: 100%; border: 0; outline: 0; background: transparent; color: #30456a; font: 900 29px/1 Nunito, sans-serif; letter-spacing: .06em; text-align: center; }
+.ac-keyboard-input::placeholder { color: #9baac0; font-size: 21px; letter-spacing: 0; }
+.ac-keyboard-count { position: absolute; right: 10px; bottom: 5px; color: #7b8ba3; font-size: 10px; font-weight: 900; }
+.ac-keyboard-layout { display: flex; justify-content: flex-end; gap: 4px; margin: 7px 2px 4px; }
+.ac-keyboard-layout button { border: 2px solid #7d94b5; border-radius: 7px; background: #f8fbff; color: #506989; padding: 2px 9px; font-size: 11px; font-weight: 900; cursor: pointer; }
+.ac-keyboard-layout button.active { background: #5b87c9; color: white; }
+.ac-keyboard-keys { display: flex; flex-direction: column; gap: 5px; }
+.ac-keyboard-row { display: flex; justify-content: center; gap: 5px; }
+.ac-keyboard-key { width: 45px; height: 37px; border: 2px solid #8996a8; border-radius: 7px; background: linear-gradient(#fff,#e8edf3); color: #34445c; font: 900 16px/1 Nunito, sans-serif; box-shadow: 0 2px 0 #8996a8; cursor: pointer; }
+.ac-keyboard-key:hover { filter: brightness(1.04); }
+.ac-keyboard-key:active { transform: translateY(2px); box-shadow: none; }
+.ac-keyboard-key.wide { width: 150px; font-size: 12px; }
+.ac-keyboard-key.done { width: 105px; background: linear-gradient(#f9d86d,#eebc45); border-color: #9a7226; box-shadow: 0 2px 0 #9a7226; }
+.ac-clock-window { width: 480px; text-align: center; }
+.ac-clock-window h2 { font-size: 22px; font-weight: 900; color: #304b6b; }
+.ac-clock-date { margin-top: 8px; color: #54708f; font-weight: 800; text-transform: capitalize; }
+.ac-clock-time { margin: 8px 0; color: #30456a; font-size: 52px; font-weight: 900; letter-spacing: .06em; }
+.ac-clock-controls { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.ac-clock-controls button { border: 2px solid #7d94b5; border-radius: 8px; background: #fff; color: #506989; padding: 5px 9px; font-size: 12px; font-weight: 900; cursor: pointer; }
+
+/* ---------------- City Folk: карта города ---------------- */
+.ac-map-window { width: 470px; max-width: 95vw; padding: 16px 20px 18px; border: 5px solid #fff9e8; border-radius: 28px; background: #f7f0d6; box-shadow: 0 0 0 5px #5b87c9, 0 20px 50px rgba(10,22,42,.5); }
+.ac-map-heading { display: flex; flex-direction: column; align-items: center; margin-bottom: 10px; }
+.ac-map-town { color: #3c8247; font-size: 24px; font-weight: 900; }
+.ac-map-subtitle { color: #4b6f91; font-size: 14px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+.ac-map-canvas { display: block; max-width: 100%; height: auto !important; margin: 0 auto; border: 4px solid #79a9d4; border-radius: 12px; background: #86c65d; cursor: pointer; }
+.ac-map-legend { display: flex; justify-content: center; gap: 15px; margin-top: 9px; color: #53647a; font-size: 10.5px; font-weight: 900; }
+.ac-map-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.ac-map-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.ac-map-dot { border: 2px solid #e0508a; background: white; }
+.ac-map-water { background: #4f8ee8; }
+.ac-map-bridge { background: #b98755; border-radius: 2px !important; }
+.ac-map-selection { margin-top: 8px; text-align: center; color: #4b3b2a; font-size: 14px; font-weight: 800; }
+.ac-map-selection b { color: #d83f76; }
+.ac-map-ok { margin: 10px auto 0; min-width: 120px; display: flex; }
+.ac-map-rover-line { margin-bottom: 12px; color: #fffbe6; font-size: 15px; font-weight: 900; text-shadow: 0 2px 5px rgba(0,0,0,.65); }
+
+/* ---------------- City Folk: живой превью-персонаж ---------------- */
+.ac-character-preview { position: absolute; z-index: 35; top: 70px; right: 24px; width: 235px; height: 290px; border: 5px solid #fff9e8; border-radius: 46% 46% 30px 30px; overflow: hidden; background: #dff2ef; box-shadow: 0 0 0 5px #74b0ec, 0 15px 35px rgba(15,30,50,.4); pointer-events: none; }
+.ac-character-preview-title { position: absolute; z-index: 2; top: 10px; left: 0; right: 0; text-align: center; color: #39764d; font-size: 18px; font-weight: 900; }
+.ac-character-preview canvas { margin-top: 22px; }
