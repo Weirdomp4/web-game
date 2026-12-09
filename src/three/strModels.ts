@@ -70,6 +70,7 @@ export function loadStrAssets(): Promise<Assets> {
           for (let i = 0; i < b.nv * 4; i++) { si[i] = rawSi[i]; sw[i] = rawSw[i] / 255; }
           cur += b.nv * 12;
         }
+        // `nt` stores triangle count; each triangle has three 16-bit indices.
         const idx = new Uint16Array(geo.slice(cur, cur + b.nt * 6));
         blocks.set(b.tag, { pos, nrm, uv, si, sw, idx, nv: b.nv, nt: b.nt, sk: b.sk });
       }
@@ -134,8 +135,8 @@ diffuseColor.rgb *= 1.0 - roofShadow.a;
 const ALPHA_TILES = new Set([1,2,3,4,6,7,8,9,12,13,14,15,16,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,54,55,56,57,58,59,60,61,62,64,65,66,67,68,69,70,71,74,75,76,77,78,79,80,81,82,83,87,89,90,91,92,93,94,95,96]);
 
 const matCache = new Map<string, THREE.MeshLambertMaterial>();
-export function strMaterial(doubleSide: boolean, alphaTest = 0, alphaBlend = false, cutaway = false): THREE.MeshLambertMaterial {
-  const key = `${doubleSide ? 'd' : 's'}-${alphaTest}-${alphaBlend}-${cutaway ? 'cut' : 'full'}`;
+export function strMaterial(doubleSide: boolean, alphaTest = 0, alphaBlend = false, cutaway = false, luminanceAlpha = false): THREE.MeshLambertMaterial {
+  const key = `${doubleSide ? 'd' : 's'}-${alphaTest}-${alphaBlend}-${cutaway ? 'cut' : 'full'}-${luminanceAlpha ? 'luma' : 'rgba'}`;
   let m = matCache.get(key);
   if (!m) {
     m = new THREE.MeshLambertMaterial({
@@ -143,8 +144,8 @@ export function strMaterial(doubleSide: boolean, alphaTest = 0, alphaBlend = fal
       alphaTest,
       // Альфа оригинала — cutout (окна/фары), не полупрозрачный блендинг.
       // depthWrite обязателен: иначе внутренние сиденья рисуются поверх кузова.
-      transparent: false,
-      depthWrite: true,
+      transparent: luminanceAlpha,
+      depthWrite: !luminanceAlpha,
       side: doubleSide ? THREE.DoubleSide : THREE.FrontSide,
       // Для разговора в салоне показываем оригинальный интерьер срезаным
       // с ближней стороны (+Z), без процедурных стен и заглушек.
@@ -160,6 +161,12 @@ export function strMaterial(doubleSide: boolean, alphaTest = 0, alphaBlend = fal
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${WRAP_FRAG_PARS}`)
         .replace('#include <map_fragment>', WRAP_FRAG_UV);
+      if (luminanceAlpha) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          'diffuseColor *= sampledDiffuseColor;',
+          'diffuseColor.rgb = sampledDiffuseColor.rgb; diffuseColor.a *= max(sampledDiffuseColor.r, max(sampledDiffuseColor.g, sampledDiffuseColor.b)) * sampledDiffuseColor.a;',
+        );
+      }
     };
     m.customProgramCacheKey = () => `str-wrap-${key}`;
     matCache.set(key, m);
@@ -219,6 +226,7 @@ function strMeshMaterial(
   variant: StrVariant,
   doubleSide: boolean,
 ): THREE.MeshLambertMaterial {
+  if (name === 'obj_ng' && mesh.mat === 'm_window') return strMaterial(doubleSide, 0, false, false, true);
   if (name.startsWith('obj_myhome')) {
     if (mesh.mat === 'm_roof') {
       return makePlayerHouseRoofMaterial(variant.roofColor ?? DEFAULT_PLAYER_HOUSE_ROOF);
@@ -227,7 +235,7 @@ function strMeshMaterial(
       return makePlayerHouseLightMaterial(variant.interiorLight ?? DEFAULT_PLAYER_HOUSE_LIGHT);
     }
   }
-  const alpha = ALPHA_TILES.has(resolveTile(mesh.img, variant.wall ?? 0, variant.roof ?? 1));
+  const alpha = !variant.forceOpaque && ALPHA_TILES.has(resolveTile(mesh.img, variant.wall ?? 0, variant.roof ?? 1));
   return strMaterial(doubleSide || mesh.doubleSide || mesh.mat.includes('alpha'), alpha ? 0.04 : 0, false);
 }
 
@@ -341,6 +349,8 @@ export interface StrVariant {
   interior?: boolean;
   roofColor?: THREE.ColorRepresentation;
   interiorLight?: boolean;
+  /** Treat every texel as opaque for this model. */
+  forceOpaque?: boolean;
 }
 const geoCache = new Map<string, THREE.BufferGeometry[]>();
 
@@ -348,6 +358,9 @@ const geoCache = new Map<string, THREE.BufferGeometry[]>();
 export function buildStrObject(name: string, variant: StrVariant = {}): THREE.Group | null {
   const model = strModel(name);
   if (!model || !assets) return null;
+  // Nook 'n' Go has skinned sign/door meshes attached to its source joints;
+  // render those in the authored bind pose instead of dropping their hierarchy.
+  if (name === 'obj_ng' && model.joints) return buildStrRig(name, variant)?.group ?? null;
   const scale = variant.scale ?? STR_SCALE;
   const wall = variant.wall ?? 0;
   const roof = variant.roof ?? 1;
@@ -371,7 +384,8 @@ export function buildStrObject(name: string, variant: StrVariant = {}): THREE.Gr
     // m_light — дополнительный световой объём. Наружные фары уже в текстурах
     // obj_bus/obj_bus_wip; непрозрачные конусы не являются частью модели автобуса.
     if (name === 'obj_bus' && mm.mat === 'm_light') continue;
-    const mesh = new THREE.Mesh(geometry, strMeshMaterial(name, mm, variant, mm.doubleSide || mm.mat.includes('alpha')));
+    const doubleSide = name === 'obj_museum' || mm.doubleSide || mm.mat.includes('alpha');
+    const mesh = new THREE.Mesh(geometry, strMeshMaterial(name, mm, variant, doubleSide));
     mesh.name = mm.mat;
     mesh.frustumCulled = false;
     group.add(mesh);
@@ -433,9 +447,11 @@ export function buildStrRig(name: string, variant: StrVariant = {}): StrRig | nu
     // В салоне наружные грани автобуса должны быть видны изнутри; иначе
     // оригинальная геометрия превращается в «разрезанный» каркас.
     const doubleSide = !!variant.interior || mm.doubleSide || mm.mat.includes('alpha');
-    const material = name.startsWith('obj_myhome')
+    const material = name === 'obj_ng'
       ? strMeshMaterial(name, mm, variant, doubleSide)
-      : strMaterial(doubleSide, ALPHA_TILES.has(resolveTile(mm.img, wall, roof)) ? 0.04 : 0, false, !!variant.interior);
+      : name.startsWith('obj_myhome')
+        ? strMeshMaterial(name, mm, variant, doubleSide)
+        : strMaterial(doubleSide, ALPHA_TILES.has(resolveTile(mm.img, wall, roof)) ? 0.04 : 0, false, !!variant.interior);
     const mesh = new THREE.SkinnedMesh(geometry, material);
     mesh.name = mm.mat;
     mesh.frustumCulled = false;

@@ -28,6 +28,7 @@ import {
   type StrCollisionData,
 } from '../three/strCollision';
 import { buildMapObject, loadMapAssets } from '../three/mapModels';
+import { MapEditor } from './MapEditor';
 
 interface LoadedModel {
   object: THREE.Object3D;
@@ -308,9 +309,20 @@ function CubeIcon() {
 export default function ModelViewer({
   onEnterCity,
   onExitCity,
+  onEnterTestMap,
+  onExitTestMap,
   cityMode,
-}: { onEnterCity: () => void; onExitCity: () => void; cityMode: boolean }) {
+  testMapMode,
+}: {
+  onEnterCity: () => void;
+  onExitCity: () => void;
+  onEnterTestMap: () => void;
+  onExitTestMap: () => void;
+  cityMode: boolean;
+  testMapMode: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const [mapEditorOpen, setMapEditorOpen] = useState(false);
   const [category, setCategory] = useState<'all' | ModelCategory>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState('player:current');
@@ -434,6 +446,7 @@ export default function ModelViewer({
 
   return (
     <>
+      {mapEditorOpen && <MapEditor onClose={() => setMapEditorOpen(false)} />}
       {!open && (
         <div className="fixed right-4 top-4 z-50 flex flex-col gap-2">
           <button
@@ -452,6 +465,13 @@ export default function ModelViewer({
           >
             {cityMode ? 'Вернуться к барабану' : 'Прогулка по городу'}
           </button>
+          <button
+            type="button"
+            onClick={testMapMode ? onExitTestMap : onEnterTestMap}
+            className="rounded-2xl border border-sky-200/30 bg-[#214b68]/90 px-4 py-3 text-left text-[13px] font-black text-sky-50 shadow-xl backdrop-blur-sm transition hover:bg-[#2b6287] active:scale-[0.98]"
+          >
+            {testMapMode ? 'Вернуться к барабану' : 'Тестовая карта'}
+          </button>
         </div>
       )}
 
@@ -461,6 +481,7 @@ export default function ModelViewer({
             <div className="border-b border-white/10 p-4">
               <div className="text-[15px] font-black tracking-wide text-[#d9f3ff]">3D-модели проекта</div>
               <div className="mt-1 text-[11px] font-bold text-white/45">{MODEL_CATALOG.length} моделей · оригинальные ассеты</div>
+              <button type="button" onClick={() => setMapEditorOpen(true)} className="mt-3 w-full rounded-xl border border-emerald-200/20 bg-emerald-400/10 px-3 py-2.5 text-left text-[11px] font-black text-emerald-100 transition hover:bg-emerald-400/20">Открыть редактор барабана ландшафта</button>
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}

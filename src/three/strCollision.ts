@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import collisionUrl from '../../strCol.arc?url';
+import collisionUrl from '../assets/str/strCol.bin?url';
 import { strModel, STR_SCALE } from './strModels';
 
 /** Actual structure-collision triangles decoded from the original strCol.arc. */

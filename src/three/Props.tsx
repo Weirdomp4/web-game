@@ -49,16 +49,16 @@ const NOOK_SCALE = 6 / 216.24;
 const OFFICE_SCALE = 8 / 240;
 
 /** Одна оригинальная str-модель. Геометрии — из иммутабельного кэша (без мутаций при ремоунтах!). */
-function StrProp({ name, variant = -1, scale, position, rotationY = 0 }: {
-  name: string; variant?: number; scale?: number; position: [number, number, number]; rotationY?: number;
+function StrProp({ name, variant = -1, scale, position, rotationY = 0, forceOpaque = false }: {
+  name: string; variant?: number; scale?: number; position: [number, number, number]; rotationY?: number; forceOpaque?: boolean;
 }) {
   const [ready, setReady] = useState(strReady());
   useEffect(() => { if (!ready) loadStrAssets().then(() => setReady(true)).catch(console.error); }, [ready]);
   const v: StrVariant = useMemo(() => {
-    const o: StrVariant = { scale: scale ?? STR_SCALE };
+    const o: StrVariant = { scale: scale ?? STR_SCALE, forceOpaque };
     if (variant >= 0) { o.wall = HOUSE_VARIANTS[variant % HOUSE_VARIANTS.length].wall; o.roof = HOUSE_VARIANTS[variant % HOUSE_VARIANTS.length].roof; }
     return o;
-  }, [variant, scale]);
+  }, [variant, scale, forceOpaque]);
   const obj = useMemo(() => (ready ? buildStrObject(name, v) : null), [ready, name, v]);
   useEffect(() => () => { if (obj) disposeStrObject(obj); }, [obj]);
   if (!obj) return null;
@@ -188,7 +188,7 @@ function FountainProp() {
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} material={MAT.shadow}>
         <circleGeometry args={[2.9, 24]} />
       </mesh>
-      <StrProp name="obj_fountain" variant={-1} position={[0, 0, 0]} scale={STR_SCALE * 0.78} />
+      <StrProp name="obj_fountain" variant={-1} position={[0, 0, 0]} scale={STR_SCALE * 0.78} forceOpaque />
     </group>
   );
 }

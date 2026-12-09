@@ -1,11 +1,10 @@
 {
-  "name": "dobutno-mori-browser",
+  "name": "react-vite-tailwind",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "typecheck": "tsc --noEmit",
     "build": "vite build",
     "preview": "vite preview"
   },

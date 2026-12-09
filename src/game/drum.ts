@@ -29,8 +29,8 @@ export type DrumInput = ReturnType<typeof input.snapshot>;
 export interface DrumDimensions {
   minPlayerX?: number;
   maxPlayerX?: number;
-  /** Fixed reference radius for city walk speed; never sampled from current mesh face. */
-  rotationRadius?: number;
+  /** Optional fixed city angular speed, independent of the supporting face. */
+  angularSpeed?: number;
 }
 
 /** Shared drum controller. City mode can supply authored axial limits while
@@ -52,23 +52,14 @@ export function updateDrum(
   const canMove = enabled && (axis.x !== 0 || axis.y !== 0);
   const running = canMove && (keys.down.has('ShiftLeft') || keys.down.has('ShiftRight'));
   const speedMul = running ? 1.65 : 1;
-  // City rotation is based on one fixed reference radius captured at spawn,
-  // never the current triangle/step radius. This preserves matching linear
-  // north/south and east/west walk speeds without face-to-face speed jumps.
-  const cityMode = dimensions.rotationRadius !== undefined && dimensions.rotationRadius > 0.001;
-  const referenceRadius = dimensions.rotationRadius ?? DRUM_RADIUS;
-  const targetOmega = enabled
-    ? -axis.y * (cityMode ? STRAFE_SPEED / referenceRadius : ROTATE_SPEED) * speedMul
-    : 0;
+  // Keep angular velocity independent of whichever mesh face supports the
+  // player. City and drum use the same fixed angular speed; collision and
+  // gravity may follow the surface, but they never tune the drum's rotation.
+  const targetOmega = enabled ? -axis.y * (dimensions.angularSpeed ?? ROTATE_SPEED) * speedMul : 0;
 
-  if (cityMode) {
-    // Direct response prevents the ground lagging behind the walking input.
-    runtime.drum.angularVelocity = targetOmega;
-  } else {
-    // Preserve the standard drum acceleration profile.
-    const blend = 1 - Math.exp(-dt * 9);
-    runtime.drum.angularVelocity += (targetOmega - runtime.drum.angularVelocity) * blend;
-  }
+  // Standard drum acceleration profile, unchanged for city mode.
+  const blend = 1 - Math.exp(-dt * 9);
+  runtime.drum.angularVelocity += (targetOmega - runtime.drum.angularVelocity) * blend;
   if (Math.abs(runtime.drum.angularVelocity) < 0.0005) runtime.drum.angularVelocity = 0;
   runtime.drum.angle = (runtime.drum.angle + runtime.drum.angularVelocity * dt) % (Math.PI * 2);
 
@@ -90,7 +81,9 @@ export function updateDrum(
   if (!canMove) runtime.drum.speedRatio = 0;
   syncLegacyPlayer();
   // Этот контроллер — единственный потребитель мгновенных нажатий.
+  // snapshot() возвращает копию, поэтому очищаем и её, и исходный набор input.
   keys.pressed.clear();
+  input.clearPressed();
 }
 
 function syncLegacyPlayer() {
